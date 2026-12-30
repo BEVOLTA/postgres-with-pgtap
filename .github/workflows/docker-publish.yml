@@ -20,6 +20,16 @@ jobs:
   push_to_registry:
     name: Push Docker image to Docker Hub
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - postgres: '14'
+            suffix: '-pg14'
+          - postgres: '17'
+            suffix: ''
+          - postgres: '18'
+            suffix: '-pg18'
     permissions:
       packages: write
       contents: read
@@ -40,6 +50,8 @@ jobs:
         uses: docker/metadata-action@9ec57ed1fcdbf14dcef7dfbe97b2010124a938b7
         with:
           images: fabienfoerster/postgres-with-pgtap
+          flavor: |
+            suffix=${{ matrix.suffix }}
 
       - name: Build and push Docker image
         id: push
@@ -47,6 +59,7 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
+          build-args: POSTGRES_VERSION=${{ matrix.postgres }}-alpine
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
