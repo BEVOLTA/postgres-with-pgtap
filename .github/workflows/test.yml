@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build image
-        run: docker build --build-arg POSTGRES_VERSION=${{ matrix.postgres }}-alpine -t pgtap-test .
+        run: docker build --build-arg POSTGRES_VERSION=${{ matrix.postgres }}-bookworm -t pgtap-test .
       - name: Start PostgreSQL
         run: docker run -d --name pgtap-test -e POSTGRES_PASSWORD=test pgtap-test
       - name: Check PostgreSQL and pgTAP
@@ -35,6 +35,19 @@ jobs:
           docker exec pgtap-test psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT pgtap_version()"
           docker exec pgtap-test sh -c 'printf "SELECT plan(1);\nSELECT ok(true, '\''pgTAP works'\'');\nSELECT * FROM finish();\n" > /tmp/smoke.sql'
           docker exec -u postgres pgtap-test pg_prove -U postgres -d postgres /tmp/smoke.sql
+      - name: Check opt-out for template databases
+        run: |
+          docker run -d --name pgtap-no-auto -e POSTGRES_PASSWORD=test -e PGTAP_AUTO_CREATE=false pgtap-test
+          for i in $(seq 1 60); do
+            if docker logs pgtap-no-auto 2>&1 | grep -q 'PostgreSQL init process complete'; then
+              break
+            fi
+            sleep 2
+          done
+          test "$(docker exec pgtap-no-auto psql -U postgres -d postgres -tAc "SELECT count(*) FROM pg_extension WHERE extname = 'pgtap'")" = 0
+          docker exec pgtap-no-auto psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION pgtap'
       - name: Show logs on failure
         if: failure()
-        run: docker logs pgtap-test || true
+        run: |
+          docker logs pgtap-test || true
+          docker logs pgtap-no-auto || true
