@@ -18,9 +18,9 @@ jobs:
       matrix:
         include:
           - postgres: '14'
-            suffix: ''
+            suffix: '-pg14'
           - postgres: '17'
-            suffix: '-pg17'
+            suffix: ''
           - postgres: '18'
             suffix: '-pg18'
     steps:
