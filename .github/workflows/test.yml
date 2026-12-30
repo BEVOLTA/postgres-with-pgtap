@@ -1,0 +1,40 @@
+name: Test images
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['14', '17', '18']
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build --build-arg POSTGRES_VERSION=${{ matrix.postgres }}-alpine -t pgtap-test .
+      - name: Start PostgreSQL
+        run: docker run -d --name pgtap-test -e POSTGRES_PASSWORD=test pgtap-test
+      - name: Check PostgreSQL and pgTAP
+        env:
+          EXPECTED_MAJOR: ${{ matrix.postgres }}
+        run: |
+          for i in $(seq 1 60); do
+            if docker exec pgtap-test psql -U postgres -d postgres -tAc "SELECT 1 FROM pg_extension WHERE extname = 'pgtap'" 2>/dev/null | grep -qx 1; then
+              break
+            fi
+            sleep 2
+          done
+          test "$(docker exec pgtap-test psql -U postgres -d postgres -tAc "SELECT current_setting('server_version_num')::int / 10000")" = "$EXPECTED_MAJOR"
+          docker exec pgtap-test psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "SELECT pgtap_version()"
+          docker exec pgtap-test sh -c 'printf "SELECT plan(1);\nSELECT ok(true, '\''pgTAP works'\'');\nSELECT * FROM finish();\n" > /tmp/smoke.sql'
+          docker exec -u postgres pgtap-test pg_prove -U postgres -d postgres /tmp/smoke.sql
+      - name: Show logs on failure
+        if: failure()
+        run: docker logs pgtap-test || true
